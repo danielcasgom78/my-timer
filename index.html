@@ -439,10 +439,11 @@ function silentUrl() {
 }
 // Llamar siempre dentro de un toque: deja el <audio> autorizado para sonar después.
 // "Mi música": la persona pone su propia música en otra app (Apple Music, Spotify) y aquí solo suenan
-// los pitidos. Para no pausar esa app, el audio se pide como "ambiente" (se mezcla con lo que ya suena).
+// los pitidos. Para no pausar esa app se deja el tipo de audio en automático: con solo Web Audio el
+// iPhone lo mezcla con lo que ya suena. Pedir "ambient" a mano dejó los pitidos mudos en la app instalada.
 const mine = () => cfg.music === 'mine';
 function setSession() {
-  try { if (navigator.audioSession) navigator.audioSession.type = mine() ? 'ambient' : 'playback'; } catch (e) {}
+  try { if (navigator.audioSession) navigator.audioSession.type = mine() ? 'auto' : 'playback'; } catch (e) {}
   try {
     navigator.mediaSession.setActionHandler('play', mine() ? null : resume);
     navigator.mediaSession.setActionHandler('pause', mine() ? null : pause);
