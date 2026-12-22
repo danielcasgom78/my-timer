@@ -197,7 +197,7 @@ button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
 const $ = id => document.getElementById(id);
 const LIMITS = { work: [5, 180, 5], rest: [0, 180, 5], rounds: [1, 30, 1], prep: [0, 30, 5], blocks: [1, 10, 1], brest: [0, 300, 15] };
 const KEY = 'tabata-settings-v1';
-const VERSION = 'v13';   // se muestra junto al título para saber qué versión está abierta
+const VERSION = 'v14';   // se muestra junto al título para saber qué versión está abierta
 
 let cfg = { work: 20, rest: 10, rounds: 8, prep: 10, blocks: 1, brest: 60, sound: true, music: 'pulso' };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
@@ -472,8 +472,16 @@ async function keepAwake(on) {
     } else if (!on && lock) { await lock.release(); lock = null; }
   } catch (e) { lock = null; }
 }
+// En la app instalada en iPhone, el sonido de Web Audio puede quedar mudo al volver de otra app
+// (por ejemplo, tras ir a Apple Music a poner una canción); solo se recupera cargando la página de nuevo.
+// Así que, si no hay un entrenamiento en curso, al volver se recarga sola. Los ajustes ya están guardados.
+const INSTALLED = !!navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+let wasHidden = false;
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && mode === 'run') { if (!paused) keepAwake(true); tick(); }
+  if (document.visibilityState !== 'visible') { wasHidden = true; return; }
+  if (mode === 'run') { if (!paused) keepAwake(true); tick(); }
+  else if (INSTALLED && wasHidden && mode !== 'loading' && $('saveform').hidden) location.reload();
+  wasHidden = false;
 });
 
 // ---------- Estado del entrenamiento ----------
