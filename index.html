@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>My Timer</title>
+<meta name="description" content="Timer de intervalos tipo Tabata con rondas, bloques, pitidos y música.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="My Timer">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#15171d">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+/* Layout: una sola pantalla de teléfono. El color de fondo ES el estado: se lee desde lejos a mitad de un burpee. */
+:root {
+  color-scheme: dark;
+  --idle: #15171d;
+  --ink: #f4f1ea;
+  --muted: #9aa0ad;
+  --panel: #20232c;
+  --work: #e2351b;
+  --rest: #0c8a85;
+  --prep: #f2b400;
+  --font-display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", sans-serif;
+  --font-body: "Barlow", -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --bg: var(--idle);
+  --fg: var(--ink);
+  --soft: rgba(255,255,255,.16);
+}
+body[data-phase="prep"] { --bg: var(--prep); --fg: #1c1500; --soft: rgba(0,0,0,.16); }
+body[data-phase="work"] { --bg: var(--work); --fg: #fff; --soft: rgba(255,255,255,.25); }
+body[data-phase="rest"], body[data-phase="brest"] { --bg: var(--rest); --fg: #fff; --soft: rgba(255,255,255,.25); }
+
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  transition: background-color .25s;
+  -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) { body { transition: none; } }
+
+.app {
+  height: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: calc(env(safe-area-inset-top) + 14px) calc(env(safe-area-inset-right) + 20px)
+           calc(env(safe-area-inset-bottom) + 18px) calc(env(safe-area-inset-left) + 20px);
+}
+
+header { display: flex; align-items: center; justify-content: space-between; }
+header { min-height: 44px; }
+h1 { font: 700 22px/1 var(--font-display); letter-spacing: .12em; text-transform: uppercase; }
+.title { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.runname { font: 500 19px/1.1 var(--font-display); letter-spacing: .06em; text-transform: uppercase; opacity: .85; overflow-wrap: anywhere; }
+.runname:empty { display: none; }
+.tag { flex: none; align-self: center; width: 52px; font-size: 13px; color: var(--muted); letter-spacing: .04em; }
+#main:disabled { opacity: .6; }
+.toggles { display: flex; gap: 8px; }
+.sound {
+  font: 500 14px/1 var(--font-body); color: inherit;
+  background: none; border: 1.5px solid var(--soft); border-radius: 999px;
+  padding: 9px 12px; min-height: 36px; white-space: nowrap;
+}
+
+.stage {
+  flex: 1 0 auto;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px; text-align: center;
+}
+.phase { font: 700 clamp(30px, 9vw, 44px)/1 var(--font-display); letter-spacing: .16em; text-transform: uppercase; }
+.time {
+  font: 700 clamp(150px, 52vw, 250px)/.86 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+}
+.time.small { font-size: clamp(64px, 21vw, 100px); }
+body[data-phase="idle"] .phase, body[data-phase="idle"] .segs, body[data-phase="idle"] .runname { display: none; }
+.app { overflow-y: auto; }
+.round { font: 500 24px/1.2 var(--font-display); letter-spacing: .08em; text-transform: uppercase; }
+.sub { font-size: 15px; opacity: .8; min-height: 1.3em; }
+
+.segs { display: flex; gap: 5px; width: 100%; margin-top: 12px; }
+.seg { flex: 1; min-width: 0; height: 10px; border-radius: 5px; background: var(--soft); overflow: hidden; }
+.seg i { display: block; height: 100%; width: 0; background: var(--fg); }
+
+.presets { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -20px; padding: 2px 20px; }
+.chips::-webkit-scrollbar { display: none; }
+.chip {
+  flex: none; min-height: 36px; padding: 0 15px; border-radius: 999px;
+  border: 1.5px solid #3a3f4d; background: transparent; color: var(--ink);
+  font: 500 15px/1 var(--font-body); white-space: nowrap;
+}
+.chip.on { background: var(--ink); color: var(--idle); border-color: var(--ink); font-weight: 600; }
+.chip.act { border-style: dashed; color: var(--muted); }
+.chip.warn { border-color: var(--work); color: #ff8a75; border-style: solid; }
+.saveform { display: flex; gap: 8px; }
+.saveform input {
+  flex: 1; min-width: 0; min-height: 44px; padding: 0 14px; border-radius: 12px;
+  border: 1.5px solid #3a3f4d; background: var(--panel); color: var(--ink);
+  font: 500 16px var(--font-body); -webkit-user-select: text; user-select: text;
+}
+.saveform input:focus { outline: none; border-color: var(--ink); }
+.saveform button { min-height: 44px; padding: 0 14px; border-radius: 12px; border: 0; font: 600 15px var(--font-body); background: #2f333f; color: var(--ink); }
+.saveform button[type="submit"] { background: var(--ink); color: var(--idle); }
+.settings { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.field { background: var(--panel); border-radius: 14px; padding: 6px 10px 7px; display: flex; flex-direction: column; gap: 3px; }
+.field span.label { font-size: 13px; color: var(--muted); text-align: center; letter-spacing: .04em; }
+.stepper { display: flex; align-items: center; justify-content: space-between; }
+.stepper output { font: 700 32px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.stepper output small { font: 500 15px var(--font-body); color: var(--muted); margin-left: 2px; }
+.stepper button {
+  width: 42px; height: 42px; border-radius: 50%; border: 0;
+  background: #2f333f; color: var(--ink); font: 500 26px/1 var(--font-body);
+}
+.stepper button:active { background: #454a59; }
+
+.controls { display: flex; gap: 10px; }
+.controls button {
+  flex: 1; min-height: 60px; border-radius: 18px; border: 0;
+  font: 700 26px/1 var(--font-display); letter-spacing: .12em; text-transform: uppercase;
+}
+#main { background: var(--fg); color: var(--bg); }
+body[data-phase="idle"] #main, body[data-phase="done"] #main { background: var(--work); color: #fff; }
+#reset { flex: 0 0 34%; background: transparent; color: var(--fg); border: 2px solid var(--soft); }
+button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body data-phase="idle">
+<div class="app">
+  <header>
+    <div class="title">
+      <h1>Tabata</h1>
+      <div class="runname" id="runname"></div>
+    </div>
+    <div class="toggles" id="toggles">
+      <button class="sound" id="sound" type="button" aria-pressed="true">Pitidos: sí</button>
+    </div>
+  </header>
+
+  <section class="stage" aria-live="off">
+    <div class="phase" id="phase">Listo</div>
+    <div class="time small" id="time">4:00</div>
+    <div class="round" id="round">8 rondas</div>
+    <div class="sub" id="sub">20 s de trabajo · 10 s de descanso</div>
+    <div class="segs" id="segs"></div>
+  </section>
+
+  <section class="presets" id="presets" aria-label="Rutinas y música">
+    <div class="chips" id="chips"></div>
+    <form class="saveform" id="saveform" hidden>
+      <input id="preset-name" type="text" maxlength="24" placeholder="Nombre de la rutina" aria-label="Nombre de la rutina" autocomplete="off" enterkeyhint="done">
+      <button type="submit">Guardar</button>
+      <button type="button" id="cancel-save">Cancelar</button>
+    </form>
+    <div class="chips" id="styles"></div>
+  </section>
+
+  <section class="settings" id="settings" aria-label="Ajustes">
+    <div class="field"><span class="label">Trabajo</span>
+      <div class="stepper"><button type="button" data-k="work" data-d="-1" aria-label="Menos trabajo">−</button><output id="v-work"></output><button type="button" data-k="work" data-d="1" aria-label="Más trabajo">+</button></div></div>
+    <div class="field"><span class="label">Descanso</span>
+      <div class="stepper"><button type="button" data-k="rest" data-d="-1" aria-label="Menos descanso">−</button><output id="v-rest"></output><button type="button" data-k="rest" data-d="1" aria-label="Más descanso">+</button></div></div>
+    <div class="field"><span class="label">Rondas</span>
+      <div class="stepper"><button type="button" data-k="rounds" data-d="-1" aria-label="Menos rondas">−</button><output id="v-rounds"></output><button type="button" data-k="rounds" data-d="1" aria-label="Más rondas">+</button></div></div>
+    <div class="field"><span class="label">Preparación</span>
+      <div class="stepper"><button type="button" data-k="prep" data-d="-1" aria-label="Menos preparación">−</button><output id="v-prep"></output><button type="button" data-k="prep" data-d="1" aria-label="Más preparación">+</button></div></div>
+    <div class="field"><span class="label">Bloques</span>
+      <div class="stepper"><button type="button" data-k="blocks" data-d="-1" aria-label="Menos bloques">−</button><output id="v-blocks"></output><button type="button" data-k="blocks" data-d="1" aria-label="Más bloques">+</button></div></div>
+    <div class="field"><span class="label">Descanso entre bloques</span>
+      <div class="stepper"><button type="button" data-k="brest" data-d="-1" aria-label="Menos descanso entre bloques">−</button><output id="v-brest"></output><button type="button" data-k="brest" data-d="1" aria-label="Más descanso entre bloques">+</button></div></div>
+  </section>
+
+  <div class="controls">
+    <button id="reset" type="button" hidden>Salir</button>
+    <button id="main" type="button">Empezar</button>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const LIMITS = { work: [5, 180, 5], rest: [0, 180, 5], rounds: [1, 30, 1], prep: [0, 30, 5], blocks: [1, 10, 1], brest: [0, 300, 15] };
+const KEY = 'tabata-settings-v1';
+
+let cfg = { work: 20, rest: 10, rounds: 8, prep: 10, blocks: 1, brest: 60, sound: true, music: 'pulso' };
+try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+if (cfg.music === true) cfg.music = 'pulso';      // versiones anteriores guardaban sí/no
+if (cfg.music === false) cfg.music = 'off';
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {} seedCloud(); pushSettings(); };
+
+const fmt = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+const NAMES = { prep: 'Prepárate', work: 'Trabajo', rest: 'Descanso', brest: 'Descanso largo', done: 'Terminado', idle: 'Listo' };
+
+// ---------- Línea de tiempo ----------
+// Todo el entrenamiento es una lista de tramos con su segundo de inicio.
+// La pantalla y el audio salen de la misma lista, así nunca se desfasan.
+function buildTimeline() {
+  const segs = []; let t = 0;
+  const add = (phase, round, block, dur) => { segs.push({ phase, round, block, start: t, dur }); t += dur; };
+  if (cfg.prep > 0) add('prep', 0, 1, cfg.prep);
+  for (let b = 1; b <= cfg.blocks; b++) {
+    for (let r = 1; r <= cfg.rounds; r++) {
+      add('work', r, b, cfg.work);
+      if (r < cfg.rounds && cfg.rest > 0) add('rest', r, b, cfg.rest);
+    }
+    if (b < cfg.blocks && cfg.brest > 0) add('brest', cfg.rounds, b, cfg.brest);
+  }
+  return { segs, total: t };
+}
+const total = () => buildTimeline().total;
+
+// ---------- Música: 5 estilos ----------
+// Secuenciador de 16 pasos por compás y 4 compases. Cada acorde: 3 notas + bajo (MIDI).
+let A = null, B = null, NB = null;   // contexto de audio, bus de música y ruido de la ventana que se está generando
+let OUT = null;                      // a dónde van los pitidos
+let OFF = 0, WIN = 0;                // la ventana cubre los sonidos que empiezan en [OFF, OFF + WIN)
+const at = t => { const x = t - OFF; return x < 0 || x >= WIN ? -1 : x; };
+const hz = m => 440 * Math.pow(2, (m - 69) / 12);
+function tone(type, f, t, dur, vol, att = 0.005, sweepTo = 0, sweepIn = 0) {
+  const x = at(t); if (x < 0) return;
+  const o = A.createOscillator(), g = A.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, x);
+  if (sweepTo) o.frequency.exponentialRampToValueAtTime(sweepTo, x + sweepIn);
+  g.gain.setValueAtTime(0.0001, x);
+  g.gain.exponentialRampToValueAtTime(vol, x + att);
+  g.gain.exponentialRampToValueAtTime(0.0001, x + dur);
+  o.connect(g); g.connect(B);
+  o.start(x); o.stop(x + dur + 0.05);
+}
+function kick(t, vol) { tone('sine', 190, t, 0.22, vol, 0.002, 50, 0.11); }
+function tom(t, f, vol) { tone('sine', f, t, 0.26, vol, 0.003, f * 0.6, 0.16); }
+function noise(t, dur, vol, cut) {
+  const x = at(t); if (x < 0) return;
+  const src = A.createBufferSource(), f = A.createBiquadFilter(), g = A.createGain();
+  src.buffer = NB; f.type = 'highpass'; f.frequency.value = Math.min(cut, A.sampleRate * 0.45);
+  g.gain.setValueAtTime(vol, x); g.gain.exponentialRampToValueAtTime(0.0001, x + dur);
+  src.connect(f); f.connect(g); g.connect(B);
+  src.start(x); src.stop(x + dur + 0.02);
+}
+const ARP = [0, 1, 2, 1, 0, 2, 1, 2];
+const ARP16 = [0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1, 0, 2, 1, 3];
+const AM = [[57, 60, 64, 45], [53, 57, 60, 41], [60, 64, 67, 48], [55, 59, 62, 43]];
+
+const STYLES = {
+  pulso: { name: 'Pulso', bpm: 150, rbpm: 100, chords: AM,           // electrónica a cuatro tiempos
+    work(s, bar, ch, t) {
+      if (s % 4 === 0) kick(t, 0.95);
+      if (s === 4 || s === 12) noise(t, 0.16, 0.4, 1400);
+      if (s % 4 === 2) noise(t, 0.05, 0.16, 7000);
+      if (bar === 3 && s >= 12) noise(t, 0.08, 0.3, 1400);
+      if (s % 4 === 2) tone('sawtooth', hz(ch[3]), t, 0.13, 0.2);
+      if (s % 4 === 3) tone('sawtooth', hz(ch[3] + 12), t, 0.09, 0.13);
+      if (s % 2 === 0) tone('square', hz(ch[ARP[s >> 1]] + 12), t, 0.12, 0.05);
+    } },
+  turbo: { name: 'Turbo', bpm: 172, rbpm: 86,                         // ritmo roto muy rápido
+    chords: [[62, 65, 69, 38], [58, 62, 65, 46], [60, 64, 67, 36], [57, 60, 64, 45]],
+    work(s, bar, ch, t, sd) {
+      if (s === 0 || s === 10) kick(t, 0.95);
+      if (s === 4 || s === 12) noise(t, 0.14, 0.42, 1600);
+      if (s === 7 || s === 15) noise(t, 0.06, 0.15, 1600);
+      if (s % 2 === 0) noise(t, 0.035, 0.12, 7500);
+      if (s % 4 === 2) noise(t, 0.09, 0.1, 6000);
+      if (s === 0) tone('sawtooth', hz(ch[3]), t, sd * 3, 0.22);
+      if (s === 6) tone('sawtooth', hz(ch[3] + 12), t, sd * 2, 0.16);
+      if (s === 10) tone('sawtooth', hz(ch[3]), t, sd * 4, 0.22);
+      if (s === 3 || s === 11) for (let i = 0; i < 3; i++) tone('square', hz(ch[i] + 12), t, 0.1, 0.035);
+    } },
+  acero: { name: 'Acero', bpm: 128, rbpm: 85,                         // pesado, tipo rock
+    chords: [[64, 67, 71, 40], [60, 64, 67, 36], [62, 66, 69, 38], [64, 67, 71, 40]],
+    work(s, bar, ch, t, sd) {
+      if (s === 0 || s === 3 || s === 8 || s === 10) kick(t, 0.95);
+      if (s === 4 || s === 12) noise(t, 0.2, 0.5, 900);
+      if (s % 2 === 0) noise(t, 0.04, 0.1, 8000);
+      if (bar === 3 && s >= 13) noise(t, 0.1, 0.4, 900);
+      if (s % 2 === 0) {
+        const d = (s === 0 || s === 6 || s === 12) ? sd * 1.9 : sd * 0.8, r = ch[3] + 12;
+        tone('sawtooth', hz(r), t, d, 0.13); tone('sawtooth', hz(r) * 1.007, t, d, 0.1); tone('sawtooth', hz(r + 7), t, d, 0.1);
+      }
+    } },
+  retro: { name: 'Retro', bpm: 140, rbpm: 94,                         // videojuego de 8 bits
+    chords: [[60, 64, 67, 48], [55, 59, 62, 43], [57, 60, 64, 45], [53, 57, 60, 41]],
+    work(s, bar, ch, t, sd) {
+      if (s % 4 === 0) kick(t, 0.7);
+      if (s === 4 || s === 12) noise(t, 0.1, 0.3, 2500);
+      if (s % 2 === 1) noise(t, 0.03, 0.1, 8000);
+      if (s % 2 === 0) tone('triangle', hz(ch[3] + (s % 4 === 2 ? 12 : 0)), t, sd * 1.6, 0.3);
+      const n = [ch[0], ch[1], ch[2], ch[0] + 12][ARP16[s]];
+      tone('square', hz(n + 12), t, sd * 0.9, 0.055);
+    } },
+  tambores: { name: 'Tambores', bpm: 124, rbpm: 80,                   // percusión tribal, sin melodía
+    chords: [[62, 65, 69, 38], [60, 64, 67, 36], [62, 65, 69, 38], [57, 60, 64, 45]],
+    work(s, bar, ch, t, sd) {
+      if (s === 0 || s === 8) kick(t, 0.9);
+      if (s === 0 || s === 3 || s === 6 || s === 10) tom(t, 110, 0.6);
+      if (s === 4 || s === 7 || s === 12) tom(t, 165, 0.5);
+      if (s === 2 || s === 9 || s === 14 || s === 15 || (bar === 3 && s >= 12)) tom(t, 245, 0.4);
+      if (s === 4 || s === 12) noise(t, 0.1, 0.22, 2000);
+      noise(t, 0.03, s % 2 ? 0.05 : 0.1, 9000);
+      if (s === 0) tone('sine', hz(ch[3] + 12), t, sd * 15, 0.14, 0.05);
+    } }
+};
+// Descanso: los mismos acordes del estilo, lentos y suaves.
+function restStep(s, ch, t, left) {
+  if (s === 0) for (let i = 0; i < 3; i++) tone('triangle', hz(ch[i]), t, Math.min(2.5, left + 0.3), 0.1, 0.5);
+  if (s === 0) tone('sine', hz(ch[3] + 12), t, Math.min(2.2, left + 0.3), 0.16, 0.3);
+  if (s === 0 || s === 8) kick(t, 0.4);
+  if (s % 4 === 2) tone('sine', hz(ch[ARP[s >> 1]] + 12), t, 0.6, 0.07, 0.01);
+}
+function musicSpan(style, mode, st, en, comp) {
+  if (st >= OFF + WIN || en <= OFF) return;
+  B = A.createGain(); B.gain.value = mode === 'work' ? 0.6 : 0.5; B.connect(comp);
+  const sd = 60 / (mode === 'work' ? style.bpm : style.rbpm) / 4;
+  for (let step = 0, t = st + 0.06; t < en - 0.02; t += sd, step = (step + 1) % 64) {
+    const bar = step >> 4, s = step & 15, ch = style.chords[bar];
+    if (mode === 'work') style.work(s, bar, ch, t, sd); else restStep(s, ch, t, en - t);
+  }
+}
+
+// ---------- Pitidos ----------
+function beep(freq, dur, t, vol = 0.9) {
+  const x = at(t); if (x < 0) return;
+  const o = A.createOscillator(), g = A.createGain();
+  o.type = 'square'; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, x);
+  g.gain.exponentialRampToValueAtTime(vol, x + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, x + dur);
+  o.connect(g); g.connect(OUT);
+  o.start(x); o.stop(x + dur + 0.02);
+}
+const cue = {
+  work: t => beep(1320, 0.6, t),
+  rest: t => { beep(440, 0.25, t); beep(330, 0.45, t + 0.22); },
+  brest: t => { beep(440, 0.25, t); beep(330, 0.25, t + 0.22); beep(262, 0.5, t + 0.44); },
+  done: t => { beep(880, 0.2, t); beep(1100, 0.2, t + 0.22); beep(1320, 0.7, t + 0.44); }
+};
+
+// ---------- Generar la pista ----------
+// El entrenamiento entero (pitidos + música) se genera como un archivo de audio y se
+// reproduce en un <audio>. Así sigue sonando con el teléfono bloqueado o en otra app.
+const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+let SR = 22050;
+function newCtx(seconds) {
+  const A0 = () => new OAC(1, Math.ceil(seconds * SR), SR);
+  try { return A0(); } catch (e) { SR = 44100; return A0(); }
+}
+function renderCtx(ctx) {
+  return new Promise((res, rej) => {
+    ctx.oncomplete = e => res(e.renderedBuffer);
+    try { const p = ctx.startRendering(); if (p && p.then) p.then(res, rej); } catch (e) { rej(e); }
+  });
+}
+let noiseData = null;
+function prepCtx(seconds) {
+  A = newCtx(seconds); OUT = A.destination;
+  if (!noiseData || noiseData.length !== A.sampleRate) {
+    noiseData = new Float32Array(A.sampleRate);
+    for (let i = 0; i < noiseData.length; i++) noiseData[i] = Math.random() * 2 - 1;
+  }
+  NB = A.createBuffer(1, A.sampleRate, A.sampleRate);
+  NB.getChannelData(0).set(noiseData);
+  const comp = A.createDynamicsCompressor(); comp.connect(A.destination);
+  return comp;
+}
+function toPCM(f) {
+  const out = new Int16Array(f.length);
+  for (let i = 0; i < f.length; i++) { const v = Math.max(-1, Math.min(1, f[i] * 0.8)); out[i] = v * 32767; }
+  return out;
+}
+function wavBlob(parts) {
+  const n = parts.reduce((a, p) => a + p.byteLength, 0), v = new DataView(new ArrayBuffer(44));
+  const str = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n, true);
+  return new Blob([v, ...parts], { type: 'audio/wav' });
+}
+const TAIL = 1.6;   // segundos extra al final para el aviso de "terminado"
+function segBeeps(seg) {
+  if (seg.phase !== 'prep') cue[seg.phase](seg.start);
+  const k0 = seg.phase === 'work' ? 3 : 5;          // 3 s antes de acabar el trabajo, 5 s antes de volver a él
+  for (let k = 1; k <= k0 && k < seg.dur; k++) beep(seg.phase === 'work' ? 660 : 990, 0.15, seg.start + seg.dur - k);
+}
+const STEP = 10;    // se genera en ventanas de 10 s: pocas notas por ventana = mucho más rápido
+const OVER = 2.7;   // cola que cada ventana le pasa a la siguiente (notas que siguen sonando)
+async function renderWorkout(tl, onProgress, alive) {
+  const style = STYLES[cfg.music] || null, parts = [], len = tl.total + TAIL;
+  newCtx(1);                                    // fija SR antes de calcular tamaños
+  const stepN = STEP * SR; let carry = new Float32Array(0), n = 0;
+  for (let off = 0; off < len; off += STEP, n++) {
+    const last = off + STEP >= len;
+    OFF = off; WIN = STEP;
+    const comp = prepCtx(last ? len - off : STEP + OVER);
+    for (const seg of tl.segs) {
+      const st = seg.start, en = st + seg.dur;
+      if (st >= off + STEP || en <= off - 1) continue;
+      if (cfg.sound) segBeeps(seg);
+      if (style) musicSpan(style, seg.phase === 'work' ? 'work' : 'rest', st, en, comp);
+    }
+    if (cfg.sound) cue.done(tl.total);
+    const f = (await renderCtx(A)).getChannelData(0);
+    if (!alive()) return null;
+    for (let i = 0; i < carry.length && i < f.length; i++) f[i] += carry[i];
+    if (last) parts.push(toPCM(f));
+    else { parts.push(toPCM(f.subarray(0, stepN))); carry = f.slice(stepN); }
+    if (n % 3 === 2) { onProgress(Math.min(1, (off + STEP) / len)); await new Promise(r => setTimeout(r, 0)); }
+  }
+  return URL.createObjectURL(wavBlob(parts));
+}
+async function renderPreview(id) {
+  const style = STYLES[id], sd = 60 / style.bpm / 4, len = sd * 32;
+  OFF = 0; WIN = len + 1;
+  const comp = prepCtx(len + 0.4);
+  musicSpan(style, 'work', 0, len, comp);
+  return URL.createObjectURL(wavBlob([toPCM((await renderCtx(A)).getChannelData(0))]));
+}
+
+// ---------- Reproductor ----------
+const player = new Audio();
+player.setAttribute('playsinline', ''); player.preload = 'auto';
+let silent = null, trackUrl = null, job = 0;
+function silentUrl() {
+  if (!silent) silent = URL.createObjectURL(wavBlob([new Int16Array(11025)]));
+  return silent;
+}
+// Llamar siempre dentro de un toque: deja el <audio> autorizado para sonar después.
+// "Mi música": la persona pone su propia música en otra app (Apple Music, Spotify) y aquí solo suenan
+// los pitidos. Para no pausar esa app, el audio se pide como "ambiente" (se mezcla con lo que ya suena).
+const mine = () => cfg.music === 'mine';
+function setSession() {
+  try { if (navigator.audioSession) navigator.audioSession.type = mine() ? 'ambient' : 'playback'; } catch (e) {}
+  try {
+    navigator.mediaSession.setActionHandler('play', mine() ? null : resume);
+    navigator.mediaSession.setActionHandler('pause', mine() ? null : pause);
+  } catch (e) {}
+}
+function unlock() {
+  setSession();
+  try { player.loop = true; player.src = silentUrl(); const p = player.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+}
+function setTrack(url) {
+  if (trackUrl) URL.revokeObjectURL(trackUrl);
+  trackUrl = url;
+}
+function stopAudio() { try { player.pause(); } catch (e) {} }
+
+// ---------- Pantalla encendida ----------
+let lock = null;
+async function keepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator && !lock) {
+      lock = await navigator.wakeLock.request('screen');
+      lock.addEventListener('release', () => { lock = null; });
+    } else if (!on && lock) { await lock.release(); lock = null; }
+  } catch (e) { lock = null; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && mode === 'run') { if (!paused) keepAwake(true); tick(); }
+});
+
+// ---------- Estado del entrenamiento ----------
+let mode = 'idle';        // idle | loading | run | done
+let tl = null, segIdx = -1, paused = false, timer = null, runName = '', progress = 0;
+let useAudio = false, t0 = 0, pausedAt = 0;   // reloj de respaldo si el audio no arranca
+
+// "Mi música": los pitidos salen por Web Audio en vivo, sin <audio>. En iPhone un <audio> pausa
+// la música de otras apps; Web Audio solo se mezcla con ella. Su reloj es también el del entrenamiento.
+let liveCtx = null, useLive = false, acStart = 0;
+async function startLive(my) {
+  useAudio = false; useLive = false;
+  try {
+    const C = window.AudioContext || window.webkitAudioContext;
+    const ctx = liveCtx = new C();
+    const pr = ctx.resume();
+    const src = ctx.createBufferSource(); src.buffer = ctx.createBuffer(1, 1, 22050); src.connect(ctx.destination); src.start(0);
+    await Promise.race([pr, new Promise(r => setTimeout(r, 1500))]);
+    if (my !== job) { try { ctx.close(); } catch (e) {} return; }
+    if (ctx.state === 'running') {
+      A = ctx; OUT = ctx.createGain(); OUT.connect(ctx.destination);
+      acStart = ctx.currentTime + 0.15; OFF = -acStart; WIN = Infinity;
+      if (cfg.sound) { tl.segs.forEach(segBeeps); cue.done(tl.total); }
+      useLive = true;
+      // Si el iPhone corta el audio (bloqueo, llamada), el reloj se detiene: se muestra como pausa.
+      ctx.onstatechange = () => {
+        if (liveCtx === ctx && mode === 'run' && ctx.state !== 'running' && !paused) { paused = true; keepAwake(false); render(); }
+      };
+    }
+  } catch (e) {}
+  if (my !== job) return;
+  if (!useLive) t0 = Date.now();
+  mode = 'run'; keepAwake(true);
+  clearInterval(timer); timer = setInterval(tick, 100);
+  tick();
+}
+function closeLive() {
+  const c = liveCtx; liveCtx = null; useLive = false;
+  if (c) { try { c.onstatechange = null; c.close(); } catch (e) {} }
+}
+
+function elapsed() {
+  if (useLive && liveCtx) return Math.max(0, liveCtx.currentTime - acStart);
+  if (useAudio) return player.currentTime;
+  return paused ? pausedAt : (Date.now() - t0) / 1000;
+}
+function tick() {
+  if (mode !== 'run') return;
+  const e = elapsed();
+  if (e >= tl.total) { finish(); return; }
+  let i = 0;
+  while (i < tl.segs.length - 1 && e >= tl.segs[i + 1].start) i++;
+  if (i !== segIdx) { segIdx = i; nowPlaying(); }
+  render();
+}
+async function start() {
+  const my = ++job;
+  closeLive();
+  tl = buildTimeline(); runName = activeName();
+  paused = false; segIdx = -1; progress = 0;
+  if (mine()) { stopAudio(); setSession(); mode = 'loading'; buildSegs(); startLive(my); return; }
+  unlock();
+  mode = 'loading'; buildSegs(); render();
+  let url = null;
+  try { url = await renderWorkout(tl, p => { progress = p; render(); }, () => my === job); } catch (e) { url = null; }
+  if (my !== job) { if (url) URL.revokeObjectURL(url); return; }
+  useAudio = false;
+  if (url) {
+    setTrack(url);
+    try { player.loop = false; player.src = url; await player.play(); useAudio = true; } catch (e) { useAudio = false; }
+    if (my !== job) return;
+  }
+  if (!useAudio) t0 = Date.now();
+  mode = 'run'; keepAwake(true);
+  clearInterval(timer); timer = setInterval(tick, 100);
+  tick();
+}
+function pause() {
+  if (mode !== 'run' || paused) return;
+  pausedAt = elapsed(); paused = true;
+  if (useLive && liveCtx) liveCtx.suspend(); else if (useAudio) stopAudio();
+  keepAwake(false); nowPlaying(); render();
+}
+function resume() {
+  if (mode !== 'run' || !paused) return;
+  paused = false;
+  if (useLive && liveCtx) liveCtx.resume();
+  else if (useAudio) { const p = player.play(); if (p && p.catch) p.catch(() => {}); } else t0 = Date.now() - pausedAt * 1000;
+  keepAwake(true); nowPlaying(); tick();
+}
+function stop() {
+  job++; clearInterval(timer); timer = null;
+  stopAudio(); closeLive(); mode = 'idle'; paused = false; segIdx = -1; runName = '';
+  keepAwake(false); clearNowPlaying(); renderSettings();
+}
+function finish() {
+  clearInterval(timer); timer = null;
+  mode = 'done'; paused = false; keepAwake(false);
+  if (liveCtx) { const c = liveCtx; c.onstatechange = null; setTimeout(() => { if (liveCtx === c) closeLive(); }, 2500); }
+  nowPlaying(); render();
+}
+// El audio manda: si se pausa desde la pantalla de bloqueo o entra una llamada, la pantalla lo refleja.
+player.addEventListener('timeupdate', tick);
+player.addEventListener('pause', () => {
+  if (mode === 'run' && useAudio && !paused && !player.ended) { pausedAt = player.currentTime; paused = true; keepAwake(false); nowPlaying(); render(); }
+});
+player.addEventListener('play', () => {
+  if (mode === 'run' && useAudio && paused) { paused = false; keepAwake(true); nowPlaying(); tick(); }
+});
+
+// ---------- Pantalla de bloqueo ----------
+const COLORS = { prep: ['#f2b400', '#1c1500'], work: ['#e2351b', '#fff'], rest: ['#0c8a85', '#fff'], brest: ['#0c8a85', '#fff'], done: ['#15171d', '#f4f1ea'] };
+function roundText(seg) {
+  const blk = cfg.blocks > 1 ? 'Bloque ' + seg.block + ' de ' + cfg.blocks + ' · ' : '';
+  return seg.phase === 'prep' ? 'Ronda 1 de ' + cfg.rounds + ' a continuación' : blk + 'Ronda ' + seg.round + ' de ' + cfg.rounds;
+}
+function artwork(phase, line) {
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 512;
+    const x = c.getContext('2d'), [bg, fg] = COLORS[phase];
+    x.fillStyle = bg; x.fillRect(0, 0, 512, 512);
+    x.fillStyle = fg; x.textAlign = 'center';
+    x.font = '700 92px "Barlow Condensed", "Arial Narrow", sans-serif';
+    x.fillText(NAMES[phase].toUpperCase(), 256, 250, 470);
+    x.font = '500 44px "Barlow Condensed", "Arial Narrow", sans-serif';
+    x.fillText(line, 256, 330, 470);
+    return [{ src: c.toDataURL('image/png'), sizes: '512x512', type: 'image/png' }];
+  } catch (e) { return []; }
+}
+function nowPlaying() {
+  if (!('mediaSession' in navigator) || !useAudio || mine()) return;   // en "Mi música" la pantalla de bloqueo es de la otra app
+  try {
+    const ms = navigator.mediaSession;
+    if (mode === 'done') {
+      ms.metadata = new MediaMetadata({ title: 'Terminado', artist: runName || 'Tabata', album: 'Timer Tabata', artwork: artwork('done', runName) });
+      return;
+    }
+    const seg = tl.segs[segIdx]; if (!seg) return;
+    const short = seg.phase === 'prep' ? '' : (cfg.blocks > 1 ? 'B' + seg.block + ' · ' : '') + seg.round + '/' + cfg.rounds;
+    ms.metadata = new MediaMetadata({
+      title: NAMES[seg.phase] + (seg.phase === 'prep' ? '' : ' · ' + roundText(seg)),
+      artist: runName || 'Tabata', album: 'Timer Tabata', artwork: artwork(seg.phase, short)
+    });
+    ms.playbackState = paused ? 'paused' : 'playing';
+    // La barra de la pantalla de bloqueo cuenta el tramo actual, no el entrenamiento entero.
+    if (ms.setPositionState) ms.setPositionState({ duration: seg.dur, playbackRate: 1, position: Math.max(0, Math.min(seg.dur, elapsed() - seg.start)) });
+  } catch (e) {}
+}
+function clearNowPlaying() {
+  try { if ('mediaSession' in navigator) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; } } catch (e) {}
+}
+
+// ---------- Rutinas guardadas con nombre (en este dispositivo) ----------
+const PKEY = 'tabata-presets-v1';
+const FIELDS = ['work', 'rest', 'rounds', 'prep', 'blocks', 'brest'];
+let presets = [{ name: 'Tabata clásico', work: 20, rest: 10, rounds: 8, prep: 10, blocks: 1, brest: 60 }];
+try { const p = JSON.parse(localStorage.getItem(PKEY)); if (Array.isArray(p)) presets = p; } catch (e) {}
+const savePresets = () => { try { localStorage.setItem(PKEY, JSON.stringify(presets)); } catch (e) {} };
+// Las rutinas guardadas antes de que hubiera estilos de música no tienen "music": valen con cualquiera.
+const matches = p => FIELDS.every(k => p[k] === cfg[k]) && (p.music === undefined || p.music === cfg.music);
+const activeName = () => { const p = presets.find(matches); return p ? p.name : ''; };
+let confirmDel = -1;
+
+// ---------- Guardado en la cuenta ----------
+// El navegador del teléfono puede borrar lo guardado en la página al cerrarla, así que
+// las rutinas y los ajustes se guardan también en la base de datos del artefacto:
+// un documento por rutina (presets/<id>) y uno con los ajustes (state/settings).
+let db = null, cloudHasData = false, syncFail = false, wq = Promise.resolve(), setTimer = null;
+const enqueue = fn => { wq = wq.then(fn).then(() => { if (syncFail) { syncFail = false; render(); } }, () => { syncFail = true; render(); }); };
+const num = (v, k) => { const [min, max] = LIMITS[k]; v = Math.round(Number(v)); return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : null; };
+const okMusic = m => m === 'off' || m === 'mine' || Object.prototype.hasOwnProperty.call(STYLES, m);
+function cleanPreset(id, d) {
+  if (!d || typeof d.name !== 'string' || !d.name.trim()) return null;
+  const p = { id, name: d.name.trim().slice(0, 24), at: Number(d.at) || 0 };
+  for (const k of FIELDS) { p[k] = num(d[k], k); if (p[k] === null) return null; }
+  if (okMusic(d.music)) p.music = d.music;
+  return p;
+}
+function pushPreset(p) {
+  if (!db) return;
+  if (!p.id) p.id = db.collection('presets').doc().id;
+  if (!p.at) p.at = Date.now();
+  const body = Object.assign({}, p); delete body.id;
+  enqueue(() => db.doc('presets/' + p.id).set(body));
+}
+function pushSettings() {
+  if (!db) return;
+  clearTimeout(setTimer);                      // varios toques seguidos = una sola escritura
+  setTimer = setTimeout(() => {
+    const body = { sound: !!cfg.sound, music: cfg.music };
+    FIELDS.forEach(k => { body[k] = cfg[k]; });
+    enqueue(() => db.doc('state/settings').set(body));
+  }, 1200);
+}
+// La primera vez que la persona cambia algo, sube lo que solo estaba en el teléfono. Nunca al cargar.
+function seedCloud() {
+  if (!db || cloudHasData) return;
+  cloudHasData = true;
+  presets.forEach((p, i) => { if (!p.id) { p.at = p.at || Date.now() + i; pushPreset(p); } });
+  pushSettings();
+}
+async function connectCloud() {
+  try {
+    if (!window.claude || !window.claude.use) return;
+    const d = await window.claude.use('db');
+    if (!d) return;
+    try {
+      const st = await d.doc('state/settings').get();
+      if (st.exists) {
+        cloudHasData = true;
+        const c = st.data();
+        if (mode === 'idle') {
+          FIELDS.forEach(k => { const v = num(c[k], k); if (v !== null) cfg[k] = v; });
+          if (typeof c.sound === 'boolean') cfg.sound = c.sound;
+          if (okMusic(c.music)) cfg.music = c.music;
+          try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {}
+          renderSettings();
+        }
+      }
+    } catch (e) {}
+    db = d;
+    d.collection('presets').onSnapshot(snap => {
+      if (snap.empty && (snap.metadata.fromCache || !cloudHasData)) return;   // vacío sin confirmar: no borra lo que se ve
+      if (!snap.empty) cloudHasData = true;
+      presets = snap.docs.map(x => cleanPreset(x.id, x.data())).filter(Boolean).sort((a, b) => a.at - b.at);
+      savePresets(); confirmDel = -1; renderPresets();
+    }, () => {});
+  } catch (e) {}
+}
+
+function chip(text, cls, onTap) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'chip ' + cls; b.textContent = text;
+  b.addEventListener('click', onTap);
+  return b;
+}
+function tag(text) { const s = document.createElement('span'); s.className = 'tag'; s.textContent = text; return s; }
+function renderPresets() {
+  const box = $('chips'); box.textContent = ''; box.appendChild(tag('Rutina'));
+  const active = presets.findIndex(matches);
+  presets.forEach((p, i) => box.appendChild(chip(p.name, i === active ? 'on' : '', () => {
+    FIELDS.forEach(k => { cfg[k] = p[k]; });
+    if (p.music !== undefined) cfg.music = p.music;
+    confirmDel = -1; save(); renderSettings();
+  })));
+  box.appendChild(chip('+ Guardar como…', 'act', () => {
+    confirmDel = -1; renderPresets();
+    $('saveform').hidden = false; $('preset-name').value = ''; $('preset-name').focus();
+  }));
+  if (active >= 0) {
+    const asking = confirmDel === active;
+    box.appendChild(chip(asking ? '¿Borrar «' + presets[active].name + '»? Toca otra vez' : 'Borrar', asking ? 'act warn' : 'act', () => {
+      if (asking) {
+        const gone = presets.splice(active, 1)[0]; confirmDel = -1; savePresets(); seedCloud();
+        if (db && gone.id) enqueue(() => db.doc('presets/' + gone.id).delete());
+      }
+      else confirmDel = active;
+      renderSettings();
+    }));
+  }
+  $('runname').textContent = mode === 'idle' ? (active >= 0 ? presets[active].name : '') : runName;
+}
+function renderStyles() {
+  const box = $('styles'); box.textContent = ''; box.appendChild(tag('Música'));
+  const pick = id => async () => {
+    cfg.music = id; confirmDel = -1; save(); renderSettings();
+    const my = ++job;
+    if (id === 'off' || id === 'mine') { stopAudio(); setSession(); return; }
+    unlock();                                        // muestra de unos segundos del estilo elegido
+    try {
+      const url = await renderPreview(id);
+      if (my !== job || mode !== 'idle') { URL.revokeObjectURL(url); return; }
+      setTrack(url); player.loop = false; player.src = url;
+      const p = player.play(); if (p && p.catch) p.catch(() => {});
+    } catch (e) {}
+  };
+  for (const id in STYLES) box.appendChild(chip(STYLES[id].name, cfg.music === id ? 'on' : '', pick(id)));
+  box.appendChild(chip('Mi música', cfg.music === 'mine' ? 'on' : '', pick('mine')));
+  box.appendChild(chip('Sin música', cfg.music === 'off' ? 'on' : '', pick('off')));
+}
+
+// ---------- Dibujo ----------
+function buildSegs() { $('segs').innerHTML = '<div class="seg"><i></i></div>'.repeat(cfg.rounds); }
+
+function render() {
+  const running = mode === 'run', busy = running || mode === 'loading';
+  const seg = running ? tl.segs[segIdx] : null;
+  document.body.dataset.phase = seg ? seg.phase : (mode === 'done' ? 'done' : 'idle');
+  $('settings').hidden = busy; $('presets').hidden = busy; $('toggles').hidden = busy;
+  $('reset').hidden = !busy;
+  $('main').disabled = mode === 'loading';
+  $('main').textContent = mode === 'loading' ? 'Preparando' : running ? (paused ? 'Seguir' : 'Pausa') : (mode === 'done' ? 'Otra vez' : 'Empezar');
+  $('time').classList.toggle('small', !running);
+  $('runname').textContent = mode === 'idle' ? activeName() : runName;
+  const fills = $('segs').children;
+
+  if (!seg) {
+    $('phase').textContent = mode === 'loading' ? 'Preparando' : NAMES[mode === 'done' ? 'done' : 'idle'];
+    $('time').textContent = fmt(tl && mode !== 'idle' ? tl.total : total());
+    const shape = (cfg.blocks > 1 ? plural(cfg.blocks, 'bloque', 'bloques') + ' × ' : '') + plural(cfg.rounds, 'ronda', 'rondas');
+    $('round').textContent = mode === 'done' ? shape + ' · completo' : shape;
+    $('sub').textContent = mode === 'loading' ? 'Generando el audio… ' + Math.round(progress * 100) + ' %'
+      : mode === 'done' ? 'Buen trabajo.' : syncFail ? 'No se pudo guardar en tu cuenta. Revisa la conexión.' : mine() ? 'Pon tu música en su app: aquí solo suenan los pitidos' : cfg.work + ' s de trabajo · ' + cfg.rest + ' s de descanso';
+    for (let i = 0; i < fills.length; i++) fills[i].firstChild.style.width = mode === 'done' ? '100%' : '0';
+    return;
+  }
+  const into = Math.max(0, elapsed() - seg.start), leftS = Math.max(0, seg.dur - into);
+  const left = Math.max(1, Math.ceil(leftS - 0.001));
+  $('phase').textContent = paused ? 'En pausa' : NAMES[seg.phase];
+  $('time').textContent = left >= 60 ? fmt(left) : left;
+  $('round').textContent = roundText(seg);
+  $('sub').textContent = seg.phase === 'rest' ? 'Siguiente: ronda ' + (seg.round + 1)
+    : seg.phase === 'brest' ? 'Siguiente: bloque ' + (seg.block + 1)
+    : !useAudio && !useLive ? 'Sin audio: el navegador no dejó reproducirlo' : '';
+  for (let i = 0; i < fills.length; i++) {
+    const n = i + 1;
+    let w = n < seg.round ? 1 : 0;
+    if (n === seg.round) w = seg.phase === 'work' ? into / seg.dur : 1;
+    fills[i].firstChild.style.width = (Math.min(1, w) * 100).toFixed(1) + '%';
+  }
+}
+function renderSettings() {
+  $('v-work').innerHTML = cfg.work + '<small>s</small>';
+  $('v-rest').innerHTML = cfg.rest + '<small>s</small>';
+  $('v-prep').innerHTML = cfg.prep + '<small>s</small>';
+  $('v-rounds').textContent = cfg.rounds;
+  $('v-blocks').textContent = cfg.blocks;
+  $('v-brest').innerHTML = cfg.brest + '<small>s</small>';
+  $('sound').textContent = 'Pitidos: ' + (cfg.sound ? 'sí' : 'no');
+  $('sound').setAttribute('aria-pressed', cfg.sound);
+  if (mode === 'done') mode = 'idle';
+  buildSegs(); renderPresets(); renderStyles(); render();
+}
+
+// ---------- Controles ----------
+$('settings').addEventListener('click', e => {
+  const b = e.target.closest('button[data-k]');
+  if (!b) return;
+  const k = b.dataset.k, [min, max, step] = LIMITS[k];
+  cfg[k] = Math.min(max, Math.max(min, cfg[k] + step * +b.dataset.d));
+  confirmDel = -1; save(); renderSettings();
+});
+$('saveform').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('preset-name').value.trim();
+  if (!name) { $('preset-name').focus(); return; }
+  const p = { name, music: cfg.music }; FIELDS.forEach(k => { p[k] = cfg[k]; });
+  const i = presets.findIndex(x => x.name.toLowerCase() === name.toLowerCase());
+  if (i >= 0) { p.id = presets[i].id; p.at = presets[i].at; presets[i] = p; } else presets.push(p);
+  savePresets(); seedCloud(); pushPreset(p); $('preset-name').blur(); $('saveform').hidden = true; renderSettings();
+});
+$('cancel-save').addEventListener('click', () => { $('preset-name').blur(); $('saveform').hidden = true; });
+$('main').addEventListener('click', () => {
+  if (mode === 'idle' || mode === 'done') start();
+  else if (mode === 'run') { if (paused) resume(); else pause(); }
+});
+$('reset').addEventListener('click', stop);
+$('sound').addEventListener('click', () => { cfg.sound = !cfg.sound; save(); renderSettings(); });
+
+renderSettings();
+connectCloud();
+// Versión independiente: guarda la app en el teléfono para abrirla sin internet.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
