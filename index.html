@@ -197,7 +197,7 @@ button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
 const $ = id => document.getElementById(id);
 const LIMITS = { work: [5, 180, 5], rest: [0, 180, 5], rounds: [1, 30, 1], prep: [0, 30, 5], blocks: [1, 10, 1], brest: [0, 300, 15] };
 const KEY = 'tabata-settings-v1';
-const VERSION = 'v14';   // se muestra junto al título para saber qué versión está abierta
+const VERSION = 'v15';   // se muestra junto al título para saber qué versión está abierta
 
 let cfg = { work: 20, rest: 10, rounds: 8, prep: 10, blocks: 1, brest: 60, sound: true, music: 'pulso' };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
@@ -442,11 +442,13 @@ function silentUrl() {
 }
 // Llamar siempre dentro de un toque: deja el <audio> autorizado para sonar después.
 // "Mi música": la persona pone su propia música en otra app (Apple Music, Spotify) y aquí solo suenan
-// los pitidos. Para no pausar esa app se deja el tipo de audio en automático: con solo Web Audio el
-// iPhone lo mezcla con lo que ya suena. Pedir "ambient" a mano dejó los pitidos mudos en la app instalada.
+// los pitidos. Para no pausar esa app el audio se pide como "ambient": se mezcla con lo que ya suena,
+// y a cambio obedece el modo silencio del iPhone. En automático dependía de lo que se hubiera tocado
+// antes: tras usar un estilo propio quedaba como "playback", que sí suena en silencio pero pausa la otra app.
 const mine = () => cfg.music === 'mine';
 function setSession() {
-  try { if (navigator.audioSession) navigator.audioSession.type = mine() ? 'auto' : 'playback'; } catch (e) {}
+  if (mine()) { try { player.pause(); player.removeAttribute('src'); player.load(); } catch (e) {} }
+  try { if (navigator.audioSession) navigator.audioSession.type = mine() ? 'ambient' : 'playback'; } catch (e) {}
   try {
     navigator.mediaSession.setActionHandler('play', mine() ? null : resume);
     navigator.mediaSession.setActionHandler('pause', mine() ? null : pause);
@@ -805,7 +807,7 @@ function render() {
     const shape = (cfg.blocks > 1 ? plural(cfg.blocks, 'bloque', 'bloques') + ' × ' : '') + plural(cfg.rounds, 'ronda', 'rondas');
     $('round').textContent = mode === 'done' ? shape + ' · completo' : shape;
     $('sub').textContent = mode === 'loading' ? 'Generando el audio… ' + Math.round(progress * 100) + ' %'
-      : mode === 'done' ? 'Buen trabajo.' : syncFail ? 'No se pudo guardar en tu cuenta. Revisa la conexión.' : mine() ? (diag || 'Solo pitidos sobre tu música. Toca "Mi música" para oír una prueba') : cfg.work + ' s de trabajo · ' + cfg.rest + ' s de descanso';
+      : mode === 'done' ? 'Buen trabajo.' : syncFail ? 'No se pudo guardar en tu cuenta. Revisa la conexión.' : mine() ? 'Pitidos sobre tu música. Necesita el iPhone con sonido, no en silencio' : cfg.work + ' s de trabajo · ' + cfg.rest + ' s de descanso';
     for (let i = 0; i < fills.length; i++) fills[i].firstChild.style.width = mode === 'done' ? '100%' : '0';
     return;
   }
@@ -863,6 +865,7 @@ $('reset').addEventListener('click', stop);
 $('sound').addEventListener('click', () => { cfg.sound = !cfg.sound; save(); renderSettings(); });
 
 $('ver').textContent = VERSION;
+if (mine()) setSession();
 renderSettings();
 connectCloud();
 // Versión independiente: guarda la app en el teléfono para abrirla sin internet.
