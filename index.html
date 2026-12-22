@@ -487,7 +487,7 @@ async function startLive(my) {
     const ctx = liveCtx = new C();
     const pr = ctx.resume();
     const src = ctx.createBufferSource(); src.buffer = ctx.createBuffer(1, 1, 22050); src.connect(ctx.destination); src.start(0);
-    await Promise.race([pr, new Promise(r => setTimeout(r, 1500))]);
+    await Promise.race([pr, new Promise(r => setTimeout(r, 4000))]);
     if (my !== job) { try { ctx.close(); } catch (e) {} return; }
     if (ctx.state === 'running') {
       A = ctx; OUT = ctx.createGain(); OUT.connect(ctx.destination);
@@ -505,6 +505,19 @@ async function startLive(my) {
   mode = 'run'; keepAwake(true);
   clearInterval(timer); timer = setInterval(tick, 100);
   tick();
+}
+// Pitido de prueba al elegir "Mi música": confirma al instante si el teléfono deja sonar los pitidos.
+function testBeep() {
+  try {
+    const C = window.AudioContext || window.webkitAudioContext, ctx = new C();
+    const go = () => {
+      if (ctx.state !== 'running') return;
+      A = ctx; OUT = ctx.destination; OFF = -(ctx.currentTime + 0.05); WIN = Infinity;
+      beep(990, 0.15, 0); beep(1320, 0.35, 0.2);
+    };
+    const pr = ctx.resume(); if (pr && pr.then) pr.then(go, () => {}); else go();
+    setTimeout(() => { try { ctx.close(); } catch (e) {} }, 1500);
+  } catch (e) {}
 }
 function closeLive() {
   const c = liveCtx; liveCtx = null; useLive = false;
@@ -737,7 +750,7 @@ function renderStyles() {
   const pick = id => async () => {
     cfg.music = id; confirmDel = -1; save(); renderSettings();
     const my = ++job;
-    if (id === 'off' || id === 'mine') { stopAudio(); setSession(); return; }
+    if (id === 'off' || id === 'mine') { stopAudio(); setSession(); if (id === 'mine') testBeep(); return; }
     unlock();                                        // muestra de unos segundos del estilo elegido
     try {
       const url = await renderPreview(id);
@@ -772,7 +785,7 @@ function render() {
     const shape = (cfg.blocks > 1 ? plural(cfg.blocks, 'bloque', 'bloques') + ' × ' : '') + plural(cfg.rounds, 'ronda', 'rondas');
     $('round').textContent = mode === 'done' ? shape + ' · completo' : shape;
     $('sub').textContent = mode === 'loading' ? 'Generando el audio… ' + Math.round(progress * 100) + ' %'
-      : mode === 'done' ? 'Buen trabajo.' : syncFail ? 'No se pudo guardar en tu cuenta. Revisa la conexión.' : mine() ? 'Pon tu música en su app: aquí solo suenan los pitidos' : cfg.work + ' s de trabajo · ' + cfg.rest + ' s de descanso';
+      : mode === 'done' ? 'Buen trabajo.' : syncFail ? 'No se pudo guardar en tu cuenta. Revisa la conexión.' : mine() ? 'Solo pitidos sobre tu música. Toca "Mi música" para oír una prueba' : cfg.work + ' s de trabajo · ' + cfg.rest + ' s de descanso';
     for (let i = 0; i < fills.length; i++) fills[i].firstChild.style.width = mode === 'done' ? '100%' : '0';
     return;
   }
@@ -781,9 +794,9 @@ function render() {
   $('phase').textContent = paused ? 'En pausa' : NAMES[seg.phase];
   $('time').textContent = left >= 60 ? fmt(left) : left;
   $('round').textContent = roundText(seg);
-  $('sub').textContent = seg.phase === 'rest' ? 'Siguiente: ronda ' + (seg.round + 1)
-    : seg.phase === 'brest' ? 'Siguiente: bloque ' + (seg.block + 1)
-    : !useAudio && !useLive ? 'Sin audio: el navegador no dejó reproducirlo' : '';
+  $('sub').textContent = !useAudio && !useLive ? 'Sin audio: el teléfono no dejó sonar'
+    : seg.phase === 'rest' ? 'Siguiente: ronda ' + (seg.round + 1)
+    : seg.phase === 'brest' ? 'Siguiente: bloque ' + (seg.block + 1) : '';
   for (let i = 0; i < fills.length; i++) {
     const n = i + 1;
     let w = n < seg.round ? 1 : 0;
